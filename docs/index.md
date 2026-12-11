@@ -11,3 +11,5 @@ $$
 $$
 
 [График, таблица и версия эксперимента](generated/results.md)
+
+[Проверка strict](missing-demo.md)

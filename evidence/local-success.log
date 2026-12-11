@@ -1,0 +1,19 @@
+python experiment.py
+Кэш результатов: попадание
+curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js --output docs/generated/tex-svg.js
+printf '%s\n' 'd4295dc33744836935c1399feece5159577b34c5c8ffb9f1c6324cd82e03a882  docs/generated/tex-svg.js' | shasum -a 256 -c -
+docs/generated/tex-svg.js: OK
+mkdocs build --strict
+
+ │  Material for MkDocs reaches end of life on May 5, 2027.
+ │  Critical fixes and security updates continue until that date.
+ │
+ │  Zensical is its maintained successor, built by the same team.
+ │  Try it alongside MkDocs with your existing mkdocs.yml:
+ │  https://zensical.org/docs/compatibility/mkdocs/migration/
+
+  To disable this warning, set NO_MKDOCS_2_WARNING=1.
+
+INFO    -  Cleaning site directory
+INFO    -  Building documentation to directory: /Volumes/Workspace/personal/Work/pers_projects/study-pyweb/site
+INFO    -  Documentation built in 0.13 seconds

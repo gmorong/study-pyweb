@@ -1,0 +1,5 @@
+.venv/
+site/
+.cache/
+docs/generated/
+__pycache__/

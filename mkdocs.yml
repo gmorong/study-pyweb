@@ -1,0 +1,15 @@
+site_name: Публикация результатов эксперимента
+site_url: !ENV [SITE_URL, 'http://localhost:8000/']
+use_directory_urls: false
+theme:
+  name: material
+  language: ru
+  font: false
+plugins:
+  - search:
+      lang: [ru, en]
+markdown_extensions:
+  - pymdownx.arithmatex:
+      generic: true
+extra_javascript:
+  - generated/tex-svg.js

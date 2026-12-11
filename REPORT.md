@@ -63,8 +63,9 @@ Makefile вызывает эксперимент до строгой сборк�
 | HTML главной страницы | 13 271 Б |
 | HTML страницы результатов | 13 622 Б |
 | MathJax, без сетевого сжатия | 2 108 580 Б |
+| Разница медиан скрипта с пересчётом и с кэшем | 1,79 мс |
 
-Время полного make включает сеть, поэтому разница в 0,10 с не изолирует вклад кэша. Изолированная разница медиан скрипта равна 1,79 мс на маленьком учебном наборе. Кэш полезнее при дорогостоящем вычислении.
+Время полного make включает сеть. Вклад кэша оценивается по медианам отдельного скрипта. Кэш полезнее при дорогостоящем вычислении.
 
 ## Отладка
 
@@ -72,8 +73,104 @@ Makefile вызывает эксперимент до строгой сборк�
 | --- | --- | --- | --- |
 | uv сообщил Failed to download с releases.astral.sh | Загрузка с начального адреса недоступна на текущем маршруте | uv повторил получение того же релиза из GitHub | Установка завершилась через резервный адрес, версия Python проверена |
 | zsh: parse error near time | В zsh присваивание PATH перед ключевым словом time не распарсилось | Вынесли PATH в отдельный export и повторили команду | Для замеров применён /usr/bin/time -p |
+| curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL со страницы GitHub Pages | Разрыв TLS на текущем сетевом маршруте | Следующий запрос к тому же сайту получил опубликованный результат | Повторили проверку. HTTP 200 и контрольная строка подтверждены |
 | MkDocs: target is not found among documentation files, Aborted with 1 warnings in strict mode | Относительная ссылка указывает на отсутствующую страницу | Контролируемо добавили missing-demo.md как цель ссылки и получили код выхода 1 | Вернули исходный Markdown и повторили строгую сборку |
 
 ## Вывод
 
-Для небольших CPU-экспериментов подходит отдельный Python-скрипт с зафиксированными входами, MkDocs Material и публикация проверенного статического артефакта. Для статей с библиографией, перекрёстными ссылками и выпуском PDF разумно сравнить проект с Quarto. Для больших вычислений оставляем в CI проверку манифеста и сборку сайта, а сами расчёты переносим в специализированную среду.
+Для небольших CPU-экспериментов подходит отдельный Python-скрипт с зафиксированными входами, MkDocs Material и публикация проверенного статического артефакта. Для моей магистерской по анализу журналов веб-приложений этот стек подходит для открытой публикации обезличенных графиков, параметров опыта и таблиц качества детекторов. Сырые журналы с ограниченным доступом остаются в исследовательском хранилище. Для статей с библиографией, перекрёстными ссылками и выпуском PDF разумно сравнить проект с Quarto. Для больших вычислений оставляем в CI проверку манифеста и сборку сайта, а сами расчёты переносим в специализированную среду.
+
+## Приложение. YAML пайплайна
+
+Текст workflow, который собирает сайт и выкладывает его на GitHub Pages и Helios.
+
+```yaml
+name: Сборка и публикация результатов
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      # В кэше лежат вычисленные таблица и график. Изменение кода или CSV меняет ключ.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .cache
+          key: experiment-${{ hashFiles('experiment.py', 'data/latency.csv') }}
+      - run: make build
+        env:
+          SITE_URL: https://gmorong.github.io/study-pyweb/
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: site
+  # Артефакт можно публиковать только из main.
+  github-pages:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        id: deploy
+      - run: curl --fail --silent --show-error "${PAGE_URL}" | grep -F 'PYWEB-LATENCY-EXPERIMENT'
+        env:
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+  # На второй площадке свой базовый URL и отдельный секрет SSH.
+  helios:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.HELIOS_SITE_URL != ''
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: helios
+    environment: helios
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: make build
+        env:
+          SITE_URL: ${{ vars.HELIOS_SITE_URL }}
+      - name: Доставка на Helios и проверка HTTP
+        env:
+          HELIOS_KEY: ${{ secrets.HELIOS_KEY }}
+          HELIOS_KNOWN_HOSTS: ${{ vars.HELIOS_KNOWN_HOSTS }}
+          HELIOS_TARGET: ${{ vars.HELIOS_TARGET }}
+          HELIOS_PORT: ${{ vars.HELIOS_PORT }}
+          SITE_URL: ${{ vars.HELIOS_SITE_URL }}
+        run: |
+          set -euo pipefail
+          : "${HELIOS_KEY:?Нужен ключ деплоя}"
+          : "${HELIOS_KNOWN_HOSTS:?Нужен проверенный ключ хоста}"
+          [[ "$HELIOS_TARGET" =~ ^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+:[.]$ ]]
+          [[ "$HELIOS_PORT" =~ ^[0-9]+$ ]]
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          chmod 700 "$ssh_dir"
+          install -m 600 /dev/null "$ssh_dir/key"
+          printf '%s\n' "$HELIOS_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$HELIOS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          rsync -rlt \
+            -e "ssh -p $HELIOS_PORT -i $ssh_dir/key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts" \
+            site/ "$HELIOS_TARGET"
+          curl --fail --silent --show-error --retry 3 "$SITE_URL" > "$ssh_dir/response"
+          grep -F 'PYWEB-LATENCY-EXPERIMENT' "$ssh_dir/response"
+```
